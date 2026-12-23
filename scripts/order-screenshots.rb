@@ -1,11 +1,13 @@
 # Puts the App Store screenshots of every language in file-name order.
 # fastlane uploads them in parallel, and its own sorting never runs when Apple answers 500 while it waits.
-# Only the order is changed. Usage: ruby scripts/order-screenshots.rb <asc_key.json> <bundle id> <version>
+# A file that is missing on Apple's side is uploaded again from fastlane/screenshots. Usage: ruby scripts/order-screenshots.rb <asc_key.json> <bundle id> <version>
 require 'spaceship'
 require 'net/http'
 require 'json'
 KEY, BUNDLE, VERSION = ARGV
 TOKEN = Spaceship::ConnectAPI::Token.from(filepath: KEY)
+Spaceship::ConnectAPI.token = TOKEN
+PREFIX = { 'APP_IPHONE_67' => 'iphone69', 'APP_IPAD_PRO_3GEN_129' => 'ipad13' }.freeze
 
 def call(verb, path, body = nil)
   uri = URI(path.start_with?('http') ? path : "https://api.appstoreconnect.apple.com/v1/#{path}")
@@ -34,6 +36,19 @@ bad = 0
 call('Get', "appStoreVersions/#{ver['id']}/appStoreVersionLocalizations?limit=50")['data'].each do |loc|
   call('Get', "appStoreVersionLocalizations/#{loc['id']}/appScreenshotSets?limit=50")['data'].each do |set|
     now = names(set['id'])
+    files = Dir["fastlane/screenshots/#{loc['attributes']['locale']}/#{PREFIX.fetch(set['attributes']['screenshotDisplayType'])}-*.jpg"]
+    missing = files.reject { |f| now.any? { |s| s['attributes']['fileName'] == File.basename(f) } }
+    missing.each do |f|
+      puts "  uploading missing #{f}"
+      Spaceship::ConnectAPI::AppScreenshot.create(app_screenshot_set_id: set['id'], path: f, wait_for_processing: false)
+    end
+    unless missing.empty?
+      12.times do
+        sleep 10
+        now = names(set['id'])
+        break if now.size >= files.size && now.all? { |s| (s['attributes']['assetDeliveryState'] || {})['state'] == 'COMPLETE' }
+      end
+    end
     want = now.sort_by { |s| s['attributes']['fileName'] }
     if now.map { |s| s['id'] } != want.map { |s| s['id'] }
       call('Patch', "appScreenshotSets/#{set['id']}/relationships/appScreenshots", { data: want.map { |s| { type: 'appScreenshots', id: s['id'] } } })
@@ -41,7 +56,7 @@ call('Get', "appStoreVersions/#{ver['id']}/appStoreVersionLocalizations?limit=50
     end
     list = now.map { |s| s['attributes']['fileName'] }
     states = now.map { |s| (s['attributes']['assetDeliveryState'] || {})['state'] }.uniq
-    ok = list == list.sort && list.size == 5 && states == ['COMPLETE']
+    ok = list == files.map { |f| File.basename(f) }.sort && states == ['COMPLETE']
     bad += 1 unless ok
     puts "#{ok ? 'OK ' : 'BAD'} #{loc['attributes']['locale']} #{set['attributes']['screenshotDisplayType']} #{list.join(' ')} #{states.join(',')}"
   end
