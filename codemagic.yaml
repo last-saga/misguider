@@ -1,0 +1,169 @@
+# Codemagic workflows for MisGuider (Capacitor 8, CocoaPods iOS project: `npx cap add ios --packagemanager CocoaPods`)
+# Based on Codemagic's Ionic/Capacitor quick start:
+#   https://docs.codemagic.io/yaml-quick-start/building-an-ionic-app/
+#
+# >>> OWNER: replace every value marked  # <<< REPLACE  before the first build. <<<
+#
+# Prerequisites (same as your other Capacitor game):
+#   - android/ and ios/ folders are committed (run `npx cap add android` / `npx cap add ios` once locally)
+#   - package-lock.json is committed (npm ci needs it)
+#   - android/app/build.gradle reads versionCode/versionName from -P properties and has the
+#     Codemagic signing block (see README.md, "Android: build.gradle edits")
+#   - Codemagic Team settings: Android keystore uploaded, App Store Connect API key integration added,
+#     environment group "google_play" with GOOGLE_PLAY_SERVICE_ACCOUNT_CREDENTIALS (service account JSON)
+
+workflows:
+  android-release:
+    name: MisGuider Android (AAB)
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      android_signing:
+        - misguider_upload_keystore            # <<< REPLACE: the reference name you gave the keystore in Codemagic
+      groups:
+        - google_play                        # must contain GOOGLE_PLAY_SERVICE_ACCOUNT_CREDENTIALS
+      vars:
+        PACKAGE_NAME: "com.misguider.game"
+        APP_VERSION: "1.0.0"                 # versionName shown on Google Play
+      node: 22
+      java: 21                               # Capacitor 8 requires JDK 21
+    triggering:
+      events:
+        - tag                                # build when you push a git tag, e.g. v1.0.0
+      tag_patterns:
+        - pattern: "v*"
+    scripts:
+      - name: Install dependencies
+        script: npm ci
+      - name: Check web build (www/index.html)
+        script: npm run build
+      - name: Set Android SDK location
+        script: echo "sdk.dir=$ANDROID_SDK_ROOT" > "$CM_BUILD_DIR/android/local.properties"
+      - name: Capacitor sync
+        script: npx cap sync android
+      - name: Build release AAB
+        script: |
+          # BUILD_NUMBER is Codemagic's per-workflow build counter, so versionCode always increases.
+          # +100 leaves room if you ever uploaded builds by hand. Change the offset if needed.
+          VERSION_CODE=$((100 + BUILD_NUMBER))
+          cd android
+          ./gradlew bundleRelease -PversionCode=$VERSION_CODE -PversionName=$APP_VERSION
+    artifacts:
+      - android/app/build/outputs/**/*.aab
+      - android/app/build/outputs/**/mapping.txt
+    publishing:
+      google_play:
+        credentials: $GOOGLE_PLAY_SERVICE_ACCOUNT_CREDENTIALS
+        # "internal" does NOT count toward the 12-tester / 14-day closed-test rule.
+        # Either promote the build to Closed testing in Play Console, or set the closed track here.
+        # (The default closed-testing track is usually named "alpha" in the API — check your track name in Play Console.)
+        track: internal
+        submit_as_draft: true
+        # NOTE: for a brand-new app, upload the very first AAB manually in Play Console if publishing fails.
+
+  ios-release:
+    name: MisGuider iOS (IPA → TestFlight)
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: SimtinWorld ASC   # the existing App Store Connect API key in Codemagic (Developer Portal > Manage keys); team keys cover every app in the account
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.misguider.game
+      vars:
+        XCODE_WORKSPACE: "ios/App/App.xcworkspace"            # exists because iOS was added with --packagemanager CocoaPods
+        XCODE_SCHEME: "App"
+      node: 22
+      xcode: latest        # App Store needs Xcode 26+ (since 28 Apr 2026). Pin e.g. a 26.x/27.x version for reproducible builds.
+      cocoapods: default
+    triggering:
+      events:
+        - tag
+      tag_patterns:
+        - pattern: "v*"
+    scripts:
+      - name: Install dependencies
+        script: npm ci
+      - name: Check web build (www/index.html)
+        script: npm run build
+      - name: Capacitor sync (also runs pod install)
+        script: npx cap sync ios
+      - name: Set up code signing
+        script: xcode-project use-profiles
+      - name: Set build number
+        script: |
+          # Uses Codemagic's build counter. Alternative from Codemagic docs:
+          #   LATEST_BUILD_NUMBER=$(app-store-connect get-latest-app-store-build-number "$APP_STORE_APPLE_ID")
+          cd "$CM_BUILD_DIR/ios/App"
+          agvtool new-version -all $((100 + BUILD_NUMBER))
+      - name: Build IPA
+        script: |
+          xcode-project build-ipa \
+            --workspace "$CM_BUILD_DIR/$XCODE_WORKSPACE" \
+            --scheme "$XCODE_SCHEME"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: false   # upload only; internal testers need no Beta App Review
+
+  # Store page: texts in 11 App Store languages, screenshots (iPhone 6.9" and iPad 13"), categories
+  # and copyright, from fastlane/. Updates the version in "Prepare for Submission"; it uploads no build
+  # and does not submit for review. App Review contact details are entered in App Store Connect, not here.
+  store-metadata:
+    name: MisGuider App Store page (fastlane deliver)
+    max_build_duration: 30
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: SimtinWorld ASC
+    environment:
+      vars:
+        STORE_VERSION: "1.0"
+    scripts:
+      - name: API key file for fastlane
+        script: |
+          for v in APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_KEY_IDENTIFIER APP_STORE_CONNECT_PRIVATE_KEY; do
+            if [ -z "${!v}" ]; then echo "Missing $v"; else echo "$v is set"; fi
+          done
+          cat > /tmp/mkkey.py <<'PY'
+          import json, os, re, textwrap
+          raw0 = os.environ["APP_STORE_CONNECT_PRIVATE_KEY"]
+          if os.path.isfile(raw0.strip()):
+              print("APP_STORE_CONNECT_PRIVATE_KEY is a file path; reading the key file")
+              raw0 = open(raw0.strip()).read()
+          elif raw0.startswith("@file:") and os.path.isfile(raw0[6:].strip()):
+              print("APP_STORE_CONNECT_PRIVATE_KEY is an @file reference; reading the key file")
+              raw0 = open(raw0[6:].strip()).read()
+          else:
+              print("not a file path; prefix:", raw0[:5] if raw0[:1] in "@/~$" else "(hidden)")
+          print("shape: len", len(raw0), "newlines", raw0.count(chr(10)), "escaped", raw0.count(chr(92) + "n"), "header", raw0.strip()[:27] if raw0.strip().startswith("-----") else "none", "spaces", raw0.count(" "))
+          raw = raw0.replace("\\n", "\n")
+          body = re.sub(r"-----(BEGIN|END) [A-Z ]*-----", "", raw)
+          body = re.sub(r"\s+", "", body)
+          pem = "-----BEGIN PRIVATE KEY-----\n" + "\n".join(textwrap.wrap(body, 64)) + "\n-----END PRIVATE KEY-----\n"
+          json.dump({"key_id": os.environ["APP_STORE_CONNECT_KEY_IDENTIFIER"], "issuer_id": os.environ["APP_STORE_CONNECT_ISSUER_ID"],
+                     "key": pem, "in_house": False}, open("/tmp/asc_key.json", "w"))
+          print("key lines:", pem.count("\n"), "body chars:", len(body))
+          PY
+          python3 /tmp/mkkey.py
+      - name: Update fastlane
+        script: gem install fastlane --no-document -v ">= 2.243.0"
+      - name: Upload store page
+        script: |
+          fastlane --version | tail -2
+          fastlane deliver \
+            --api_key_path /tmp/asc_key.json \
+            --app_identifier com.misguider.game \
+            --platform ios \
+            --app_version "$STORE_VERSION" \
+            --metadata_path fastlane/metadata \
+            --screenshots_path fastlane/screenshots \
+            --skip_binary_upload true \
+            --overwrite_screenshots true \
+            --submit_for_review false \
+            --automatic_release false \
+            --run_precheck_before_submit false \
+            --force true
