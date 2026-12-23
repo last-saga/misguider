@@ -5,7 +5,7 @@ Elinde bayrakla kalabalık caddelerden geç, büyüyen bir turist kuyruğu her a
 Uzun kuyruk çok daha fazla puan getirir. Karşıya geçirmesi de çok daha zordur.
 
 NASIL OYNANIR
-• İlerlemek için dokun, yön değiştirmek için kaydır
+• İlerlemek için dokun ya da basılı tut, yön değiştirmek için kaydır
 • Turistin yanına git, kuyruğuna katılsın
 • Araç kuyruğa çarparsa o noktanın arkasındaki herkes kaçar
 • Grubu otobüse bindirmek için sarı halıda dur: her turist bir öncekinden değerlidir

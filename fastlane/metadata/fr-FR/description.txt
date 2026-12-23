@@ -5,7 +5,7 @@ Traversez des rues bondées, drapeau à la main, suivi pas à pas par une file d
 Une longue file rapporte bien plus de points. Elle est aussi bien plus difficile à faire traverser.
 
 COMMENT JOUER
-• Touchez pour avancer, glissez pour tourner
+• Touchez ou maintenez pour avancer, glissez pour tourner
 • Approchez-vous d’un touriste, il rejoint la file
 • Si une voiture touche la file, tous ceux qui suivent s’enfuient
 • Arrêtez-vous sur le tapis jaune pour faire monter le groupe : chaque touriste vaut plus que le précédent

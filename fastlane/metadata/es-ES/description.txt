@@ -5,7 +5,7 @@ Cruza calles llenas de tráfico con tu bandera mientras una fila de turistas cad
 Una fila más larga vale muchos más puntos. También es mucho más difícil de cruzar.
 
 CÓMO SE JUEGA
-• Toca para avanzar, desliza para girar
+• Toca o mantén pulsado para avanzar, desliza para girar
 • Acércate a un turista y se unirá a la fila
 • Si un coche golpea la fila, huyen todos los que van detrás de ese punto
 • Párate en la alfombra amarilla para subir al grupo: cada turista vale más que el anterior

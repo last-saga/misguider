@@ -5,7 +5,7 @@ Hop across busy streets with a flag in your hand while a growing line of tourist
 A longer line is worth far more. It is also much harder to get across the road.
 
 HOW TO PLAY
-• Tap to go forward, swipe to turn
+• Tap or hold to go forward, swipe to turn
 • Walk up to a tourist and they join your line
 • If a car hits the line, everyone behind that spot runs away
 • Stand on the yellow mat to board your group: each tourist is worth more than the one before
